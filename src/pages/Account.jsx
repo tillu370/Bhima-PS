@@ -120,6 +120,8 @@ function Profile() {
   const [phone, setPhone] = useState(profile ? profile.phone || '' : '');
   const [waConsent, setWaConsent] = useState(false);
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [awaitingCode, setAwaitingCode] = useState(false);
   const [msg, setMsg] = useState({ type: '', text: '' });
   const [busy, setBusy] = useState(false);
   const say = (type, text) => setMsg({ type, text });
@@ -137,11 +139,23 @@ function Profile() {
   };
   const changePassword = async e => {
     e.preventDefault();
-    if (password.length < 8) return say('error', 'Your password must be at least 8 characters.');
-    const { error } = await supabase.auth.updateUser({ password });
+    setBusy(true);
+    if (!awaitingCode) {
+      if (password.length < 8) { setBusy(false); return say('error', 'Your password must be at least 8 characters.'); }
+      const { error } = await supabase.auth.reauthenticate();
+      setBusy(false);
+      if (error) return say('error', error.message);
+      setAwaitingCode(true);
+      say('ok', 'Enter the verification code we emailed you to confirm the change.');
+      return;
+    }
+    if (!code.trim()) { setBusy(false); return say('error', 'Enter the verification code from your email.'); }
+    const { error } = await supabase.auth.updateUser({ password, nonce: code.trim() });
+    setBusy(false);
     if (error) return say('error', error.message);
-    setPassword(''); say('ok', 'Password updated.');
+    setPassword(''); setCode(''); setAwaitingCode(false); say('ok', 'Password updated.');
   };
+  const cancelCode = () => { setAwaitingCode(false); setCode(''); say('', ''); };
 
   return (
     <>
@@ -160,8 +174,10 @@ function Profile() {
       <hr style={{ margin: '28px 0', border: 0, borderTop: '1.5px dashed #e3e8ef' }} />
       <form onSubmit={changePassword} noValidate style={{ maxWidth: 520 }}>
         <h2 style={{ fontSize: '1.2rem' }}>Change password</h2>
-        <div className="field"><label htmlFor="pwNew">New password</label><input id="pwNew" type="password" minLength={8} autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} /><span className="hint">At least 8 characters.</span></div>
-        <button className="btn btn-secondary" type="submit">Update password</button>
+        <div className="field"><label htmlFor="pwNew">New password</label><input id="pwNew" type="password" minLength={8} autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} disabled={awaitingCode} /><span className="hint">At least 8 characters.</span></div>
+        {awaitingCode && <div className="field"><label htmlFor="pwCode">Verification code</label><input id="pwCode" className="otp-entry" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={e => setCode(e.target.value)} /><span className="hint">Check your email for the code.</span></div>}
+        <button className="btn btn-secondary" type="submit" disabled={busy}>{awaitingCode ? 'Confirm code' : 'Update password'}</button>
+        {awaitingCode && <button type="button" className="link-btn" onClick={cancelCode} disabled={busy} style={{ marginLeft: 12 }}>Cancel</button>}
       </form>
     </>
   );
