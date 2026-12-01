@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { PageHero, PageSection, StateBox } from '../components/PageHero.jsx';
 import { ProductCard } from '../components/ProductCard.jsx';
+
 import { useAuth } from '../context/AuthContext.jsx';
 import { useUi } from '../context/UiContext.jsx';
 import { supabase } from '../lib/supabase.js';
@@ -147,14 +148,15 @@ function Profile() {
       {msg.type === 'error' && <p className="form-error" role="alert">{msg.text}</p>}
       {msg.type === 'ok' && <p className="form-ok" role="status">{msg.text}</p>}
       <form onSubmit={save} noValidate style={{ maxWidth: 520 }}>
-        <div className="field"><label htmlFor="pfEmail">Email</label><input id="pfEmail" value={user.email} disabled /><span className="hint">Your login email.</span></div>
+        <div className="field"><label htmlFor="pfEmail">Email</label><input id="pfEmail" value={user.email || ''} disabled /><span className="hint">Your account email, if added.</span></div>
         <div className="field"><label htmlFor="pfName">Full name</label><input id="pfName" maxLength={100} value={name} onChange={e => setName(e.target.value)} /></div>
-        <div className="field"><label htmlFor="pfPhone">Phone</label><input id="pfPhone" type="tel" maxLength={20} value={phone} onChange={e => setPhone(e.target.value)} /></div>
+        <div className="field"><label htmlFor="pfPhone">Contact phone</label><input id="pfPhone" type="tel" maxLength={20} value={phone} onChange={e => setPhone(e.target.value)} /><span className="hint">Contact information only.</span></div>
         <div className="check-row">
           <label><input type="checkbox" checked={waConsent} onChange={e => setWaConsent(e.target.checked)} /> I agree to receive promotional WhatsApp messages from Bhima Print Solutions.</label>
         </div>
         <button className="btn btn-primary" type="submit" disabled={busy}>Save changes</button>
       </form>
+
       <hr style={{ margin: '28px 0', border: 0, borderTop: '1.5px dashed #e3e8ef' }} />
       <form onSubmit={changePassword} noValidate style={{ maxWidth: 520 }}>
         <h2 style={{ fontSize: '1.2rem' }}>Change password</h2>
@@ -204,3 +206,4 @@ export default function Account() {
     </>
   );
 }
+

@@ -1,135 +1,91 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PageHero, PageSection } from '../components/PageHero.jsx';
-import { useAuth } from '../context/AuthContext.jsx';
 import { supabase } from '../lib/supabase.js';
-import { saveWhatsAppConsent } from '../lib/whatsappAutomation.js';
-import { EMAIL_RE, PHONE_RE } from '../lib/utils.js';
-
-// Only allow same-site paths after login.
-const safeNext = n => (n && /^\/(?!\/)[A-Za-z0-9_\-/?=&#%.]*$/.test(n) ? n : '/account');
 
 export default function Login() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const { user, ready } = useAuth();
-  const next = safeNext(params.get('next'));
-  const recovering = useRef(/type=recovery/.test(window.location.hash));
-  const [tab, setTab] = useState(window.location.hash === '#signup' ? 'signup' : 'login');
-  const [recovery, setRecovery] = useState(false);
-  const [msg, setMsg] = useState({ type: '', text: '' });
+  const [mode, setMode] = useState(params.get('mode') === 'reset' ? 'reset' : 'login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
-  const [login, setLogin] = useState({ email: '', password: '' });
-  const [signup, setSignup] = useState({ name: '', phone: '', email: '', password: '', waConsent: false });
-  const [newPassword, setNewPassword] = useState('');
-
-  useEffect(() => { document.title = 'Log in or Sign up | Bhima Print Solutions'; }, []);
+  const [message, setMessage] = useState(null);
+  const captchaBox = useRef(null);
+  const captchaWidget = useRef(null);
+  const captchaToken = useRef('');
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange(evt => { if (evt === 'PASSWORD_RECOVERY') setRecovery(true); });
-    return () => data.subscription.unsubscribe();
+    const sitekey = import.meta.env.VITE_SUPABASE_CAPTCHA_SITE_KEY;
+    if (!sitekey) return;
+    let cancelled = false;
+    const render = () => {
+      if (cancelled || !window.turnstile || captchaWidget.current !== null) return;
+      captchaWidget.current = window.turnstile.render(captchaBox.current, {
+        sitekey, callback: token => { captchaToken.current = token; },
+        'expired-callback': () => { captchaToken.current = ''; },
+        'error-callback': () => { captchaToken.current = ''; }
+      });
+    };
+    let script = document.querySelector('script[data-bps-turnstile]');
+    if (!script) {
+      script = document.createElement('script');
+      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      script.async = true; script.dataset.bpsTurnstile = 'true'; document.head.appendChild(script);
+    }
+    script.addEventListener('load', render); render();
+    return () => {
+      cancelled = true; script.removeEventListener('load', render);
+      if (captchaWidget.current !== null) window.turnstile?.remove(captchaWidget.current);
+      captchaWidget.current = null; captchaToken.current = '';
+    };
   }, []);
   useEffect(() => {
-    if (ready && user && !recovering.current && !recovery) {
-      setMsg({ type: 'ok', text: 'You are already logged in.' });
-      const t = setTimeout(() => navigate(next, { replace: true }), 600);
-      return () => clearTimeout(t);
+    const { data } = supabase.auth.onAuthStateChange(event => {
+      if (event === 'PASSWORD_RECOVERY') setMode('reset');
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
+  const titles = { login: 'Log in', signup: 'Create account', forgot: 'Forgot password', reset: 'Set new password' };
+  async function submit(event) {
+    event.preventDefault();
+    if (busy) return;
+    setMessage(null);
+    if (['signup', 'reset'].includes(mode) && password !== confirm) return setMessage({ error: true, text: 'Passwords do not match.' });
+    setBusy(true);
+    try {
+      const token = captchaToken.current || undefined;
+      if (!['reset', 'verify'].includes(mode) && import.meta.env.VITE_SUPABASE_CAPTCHA_SITE_KEY && !token) throw new Error('Complete the CAPTCHA before continuing.');
+      let result;
+      if (mode === 'login') result = await supabase.auth.signInWithPassword({ email: email.trim(), password, options: { captchaToken: token } });
+      if (mode === 'signup') result = await supabase.auth.signUp({ email: email.trim(), password, options: { captchaToken: token, emailRedirectTo: `${location.origin}/login` } });
+      if (mode === 'forgot') result = await supabase.auth.resetPasswordForEmail(email.trim(), { captchaToken: token, redirectTo: `${location.origin}/login?mode=reset` });
+      if (mode === 'reset') result = await supabase.auth.updateUser({ password });
+      if (result.error) throw result.error;
+      if (mode === 'login') {
+        const next = params.get('next');
+        navigate(next && /^\/(?!\/)[A-Za-z0-9_\-/?=&#%.]*$/.test(next) ? next : '/account', { replace: true });
+      } else if (mode === 'signup') setMessage({ text: 'Check your email and click the confirmation link to verify your account.' });
+      else if (mode === 'forgot') setMessage({ text: 'If an account exists for this email, a password reset link will arrive shortly.' });
+      else { await supabase.auth.signOut(); setMode('login'); setMessage({ text: 'Password updated. Log in with your new password.' }); }
+      setPassword(''); setConfirm('');
+    } catch (error) { setMessage({ error: true, text: error.message || 'Please try again.' }); }
+    finally {
+      setBusy(false); captchaToken.current = '';
+      if (captchaWidget.current !== null) window.turnstile?.reset(captchaWidget.current);
     }
-    return undefined;
-  }, [ready, user, recovery, navigate, next]);
-
-  const say = (type, text) => setMsg({ type, text });
-  const switchTab = t => { setTab(t); say('', ''); };
-
-  const doLogin = async e => {
-    e.preventDefault();
-    if (!login.email || !login.password) return say('error', 'Enter your email and password.');
-    setBusy(true);
-    const { error } = await supabase.auth.signInWithPassword({ email: login.email.trim(), password: login.password });
-    setBusy(false);
-    if (error) return say('error', error.message === 'Email not confirmed' ? 'Please confirm your email first. Check your inbox for the confirmation link.' : error.message);
-    navigate(next, { replace: true });
-  };
-
-  const doSignup = async e => {
-    e.preventDefault();
-    const { name, phone, email, password, waConsent } = signup;
-    if (name.trim().length < 2) return say('error', 'Please enter your full name.');
-    if (!PHONE_RE.test(phone.trim())) return say('error', 'Please enter a valid phone number.');
-    if (!EMAIL_RE.test(email.trim())) return say('error', 'Please enter a valid email address.');
-    if (password.length < 8) return say('error', 'Your password must be at least 8 characters.');
-    setBusy(true);
-    const { data, error } = await supabase.auth.signUp({ email: email.trim(), password, options: { data: { full_name: name.trim(), phone: phone.trim() } } });
-    setBusy(false);
-    if (error) return say('error', error.message);
-    saveWhatsAppConsent(phone.trim(), name.trim(), waConsent, 'signup').catch(() => {});
-    if (data.session) { navigate(next, { replace: true }); return; }
-    setTab('login');
-    say('ok', 'Account created. Please check your email and click the confirmation link, then log in.');
-  };
-
-  const forgot = async () => {
-    if (!EMAIL_RE.test(login.email.trim())) return say('error', 'Enter your email above, then click "Forgot your password?" again.');
-    const { error } = await supabase.auth.resetPasswordForEmail(login.email.trim(), { redirectTo: window.location.origin + '/login' });
-    if (error) return say('error', error.message);
-    say('ok', 'If an account exists for that email, a reset link has been sent.');
-  };
-
-  const doReset = async e => {
-    e.preventDefault();
-    if (newPassword.length < 8) return say('error', 'Your password must be at least 8 characters.');
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
-    if (error) return say('error', error.message);
-    say('ok', 'Password updated. Taking you to your account…');
-    setTimeout(() => navigate('/account'), 1200);
-  };
-
-  return (
-    <>
-      <PageHero title="Welcome" subtitle="Log in to save your favourites and send enquiries faster." />
-      <PageSection>
-        <div className="auth-wrap">
-          <div className="form-card">
-            {!recovery && (
-              <div className="tabs" role="tablist" aria-label="Account">
-                <button type="button" role="tab" aria-selected={tab === 'login'} onClick={() => switchTab('login')}>Log in</button>
-                <button type="button" role="tab" aria-selected={tab === 'signup'} onClick={() => switchTab('signup')}>Sign up</button>
-              </div>
-            )}
-            {msg.type === 'error' && <p className="form-error" role="alert">{msg.text}</p>}
-            {msg.type === 'ok' && <p className="form-ok" role="status">{msg.text}</p>}
-
-            {!recovery && tab === 'login' && (
-              <form onSubmit={doLogin} noValidate>
-                <div className="field"><label htmlFor="loginEmail">Email</label><input id="loginEmail" type="email" autoComplete="email" required value={login.email} onChange={e => setLogin({ ...login, email: e.target.value })} /></div>
-                <div className="field"><label htmlFor="loginPassword">Password</label><input id="loginPassword" type="password" autoComplete="current-password" required value={login.password} onChange={e => setLogin({ ...login, password: e.target.value })} /></div>
-                <button className="btn btn-primary btn-block" type="submit" disabled={busy}>{busy ? 'Logging in…' : 'Log in'}</button>
-                <p className="auth-alt"><button type="button" className="link-btn" onClick={forgot}>Forgot your password?</button></p>
-              </form>
-            )}
-
-            {!recovery && tab === 'signup' && (
-              <form onSubmit={doSignup} noValidate>
-                <div className="field"><label htmlFor="suName">Full name</label><input id="suName" autoComplete="name" maxLength={100} required value={signup.name} onChange={e => setSignup({ ...signup, name: e.target.value })} /></div>
-                <div className="field"><label htmlFor="suPhone">Phone</label><input id="suPhone" type="tel" autoComplete="tel" maxLength={20} required value={signup.phone} onChange={e => setSignup({ ...signup, phone: e.target.value })} /></div>
-                <div className="field"><label htmlFor="suEmail">Email</label><input id="suEmail" type="email" autoComplete="email" required value={signup.email} onChange={e => setSignup({ ...signup, email: e.target.value })} /></div>
-                <div className="field"><label htmlFor="suPassword">Password</label><input id="suPassword" type="password" autoComplete="new-password" minLength={8} required value={signup.password} onChange={e => setSignup({ ...signup, password: e.target.value })} /><span className="hint">At least 8 characters.</span></div>
-                <div className="check-row">
-                  <label><input type="checkbox" checked={signup.waConsent} onChange={e => setSignup({ ...signup, waConsent: e.target.checked })} /> I agree to receive promotional WhatsApp messages from Bhima Print Solutions.</label>
-                </div>
-                <button className="btn btn-primary btn-block" type="submit" disabled={busy}>{busy ? 'Creating account…' : 'Create account'}</button>
-              </form>
-            )}
-
-            {recovery && (
-              <form onSubmit={doReset} noValidate>
-                <h2>Set a new password</h2>
-                <div className="field"><label htmlFor="newPassword">New password</label><input id="newPassword" type="password" autoComplete="new-password" minLength={8} required value={newPassword} onChange={e => setNewPassword(e.target.value)} /></div>
-                <button className="btn btn-primary btn-block" type="submit">Update password</button>
-              </form>
-            )}
-          </div>
-        </div>
-      </PageSection>
-    </>
-  );
+  }
+  function switchMode(value) { setMode(value); setMessage(null); setPassword(''); setConfirm(''); }
+  return <><PageHero title={titles[mode]} subtitle="Access your account securely with email." /><PageSection><div className="auth-wrap"><div className="form-card">
+    <h2>{titles[mode]}</h2>
+    {message && <p className={message.error ? 'form-error' : 'form-ok'} role={message.error ? 'alert' : 'status'}>{message.text}</p>}
+    <div ref={captchaBox} className="captcha-slot" />
+    <form onSubmit={submit}>
+      {mode !== 'reset' && <div className="field"><label htmlFor="authEmail">Email</label><input id="authEmail" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} required disabled={busy || mode === 'verify'} /></div>}
+      {mode !== 'forgot' && <div className="field"><label htmlFor="authPassword">Password</label><input id="authPassword" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'login' ? undefined : 8} value={password} onChange={e => setPassword(e.target.value)} required disabled={busy} /></div>}
+      {['signup', 'reset'].includes(mode) && <div className="field"><label htmlFor="authConfirm">Confirm password</label><input id="authConfirm" type="password" autoComplete="new-password" minLength={8} value={confirm} onChange={e => setConfirm(e.target.value)} required disabled={busy} /></div>}
+      <button className="btn btn-primary btn-block" disabled={busy}>{busy ? 'Please wait…' : mode === 'forgot' ? 'Send reset link' : titles[mode]}</button>
+    </form>
+    <div className="otp-actions">{mode !== 'login' && <button className="link-btn" disabled={busy} onClick={() => switchMode('login')}>Back to login</button>}{mode === 'login' && <><button className="link-btn" onClick={() => switchMode('signup')}>Create account</button><button className="link-btn" onClick={() => switchMode('forgot')}>Forgot password?</button></>}</div>
+  </div></div></PageSection></>;
 }

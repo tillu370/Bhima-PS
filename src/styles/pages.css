@@ -141,6 +141,22 @@ a.product-img-box { display: block; }
 
 /* ---------- auth ---------- */
 .auth-wrap { max-width: 480px; margin: 0 auto; }
+.phone-entry { display: flex; align-items: center; border: 1px solid #cbd5e1; border-radius: 12px; overflow: hidden; background: #fff; }
+.phone-entry > span { padding: 0 14px; color: var(--ink); font-weight: 700; border-right: 1px solid #e2e8f0; }
+.field .phone-entry input { min-width: 0; flex: 1; border: 0; border-radius: 0; box-shadow: none; }
+.field .phone-entry:focus-within { border-color: var(--teal); box-shadow: 0 0 0 4px rgba(15,127,122,.15); }
+.field .phone-entry input:focus { outline: none; box-shadow: none; }
+.field .otp-entry { width: 100%; min-height: 58px; text-align: center; font-size: 1.65rem; font-weight: 750; letter-spacing: .45em; padding-left: .8em; font-variant-numeric: tabular-nums; }
+.otp-destination { color: #475569; margin: 0 0 18px; text-align: center; }
+.otp-actions { display: flex; justify-content: space-between; gap: 12px; margin-top: 17px; }
+.otp-actions .link-btn { font-size: .9rem; }
+.otp-actions .link-btn:disabled { color: #94a3b8; cursor: not-allowed; }
+.auth-security-note { margin: 20px 0 0; color: #64748b; text-align: center; font-size: .82rem; }
+.captcha-slot { min-height: 0; margin: 0 0 14px; }
+.captcha-slot:empty { display: none; }
+.auth-spinner { width: 16px; height: 16px; display: inline-block; vertical-align: -3px; margin-right: 7px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: auth-spin .7s linear infinite; }
+@keyframes auth-spin { to { transform: rotate(360deg); } }
+@media (max-width: 420px) { .otp-actions { flex-direction: column; align-items: center; } .field .otp-entry { letter-spacing: .32em; } }
 .tabs { display: flex; gap: 6px; background: #f1f5f9; padding: 5px; border-radius: 999px; margin-bottom: 22px; }
 .tabs button { flex: 1; padding: 10px 14px; border-radius: 999px; font-weight: 700; color: #475569; }
 .tabs button[aria-selected="true"] { background: #fff; color: var(--ink); box-shadow: 0 4px 12px rgba(11,27,63,.1); }
