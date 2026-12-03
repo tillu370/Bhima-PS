@@ -79,11 +79,12 @@ update public.profiles set role = 'admin' where email = 'someone@example.com';
 
 ### Things to configure in the Supabase dashboard
 
+Login requires a correct email/password followed by an emailed OTP code. Login now uses the same reauthentication email sender as Profile > Update password. Deploy the function, SQL migrations and frontend together using [the email OTP setup guide](supabase/LOGIN_EMAIL_OTP.md). Existing sessions must log in again after activating the enforcement migration. Password-only and email-only sessions cannot access protected app data. This is a custom application verification gate, not Supabase native MFA (`aal2`); Supabase Auth's own password/recovery APIs remain available.
+
 These are dashboard settings, not code, so they cannot be checked from this repo — verify each one by actually
 clicking through the flow (sign up, log in, reset password) with a real inbox before launch:
 
-- **Auth > Providers > Email > "Confirm email"**: on by default, so a new account cannot log in until the
-  confirmation link is clicked. Decide whether you want that for launch, or turn it off for easier testing.
+- **Auth > Providers > Email > "Confirm email"**: keep enabled so a new account confirms its email before login.
 - **Auth > URL Configuration**: set *Site URL* to the live domain and add it to *Redirect URLs* — otherwise the
   "reset password" and "confirm email" links in the email open the wrong (or a blank) page.
 - **Auth > Emails > SMTP Settings**: Supabase's built-in mailer has a low hourly limit (a handful of emails/hour)

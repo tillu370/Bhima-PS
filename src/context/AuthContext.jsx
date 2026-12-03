@@ -11,32 +11,35 @@ export function AuthProvider({ children }) {
   const [wishlist, setWishlist] = useState(() => new Set());
   const [ready, setReady] = useState(false);
 
-  const loadUserData = useCallback(async sess => {
-    if (!sess) { setProfile(null); setWishlist(new Set()); return; }
-    const [p, w] = await Promise.all([
-      supabase.from('profiles').select('*').eq('id', sess.user.id).maybeSingle(),
-      supabase.from('wishlist').select('product_id')
-    ]);
-    setProfile(p.data || null);
-    setWishlist(new Set((w.data || []).map(r => r.product_id)));
-  }, []);
-
   useEffect(() => {
     let alive = true;
-    supabase.auth.getSession()
-      .then(async ({ data }) => {
-        if (!alive) return;
-        setSession(data.session);
-        await loadUserData(data.session);
-      })
-      .catch(() => {})
-      .finally(() => alive && setReady(true));
+    let version = 0;
+    async function syncSession(sess, current) {
+      const active = () => alive && current === version;
+      if (!active()) return;
+      setReady(false); setSession(null); setProfile(null); setWishlist(new Set());
+      try {
+        if (!sess) return;
+        // Password-only, recovery and direct email-OTP sessions are not app logins.
+        const verified = await supabase.rpc('is_login_verified');
+        if (!active() || verified.error || verified.data !== true) return;
+        const [p, w] = await Promise.all([
+          supabase.from('profiles').select('*').eq('id', sess.user.id).maybeSingle(),
+          supabase.from('wishlist').select('product_id'),
+        ]);
+        if (!active()) return;
+        setSession(sess); setProfile(p.data || null);
+        setWishlist(new Set((w.data || []).map(r => r.product_id)));
+      } catch { /* Fail closed; keep the account signed out when verification fails. */ }
+      finally { if (active()) setReady(true); }
+    }
     const { data: sub } = supabase.auth.onAuthStateChange((_evt, sess) => {
       // Defer: calling Supabase inside this callback can deadlock the auth client.
-      setTimeout(async () => { if (!alive) return; setSession(sess); await loadUserData(sess); }, 0);
+      const current = ++version;
+      setTimeout(() => syncSession(sess, current), 0);
     });
     return () => { alive = false; sub.subscription.unsubscribe(); };
-  }, [loadUserData]);
+  }, []);
 
   const signOut = useCallback(async () => {
     await supabase.auth.signOut();

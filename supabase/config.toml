@@ -1,0 +1,4 @@
+[functions.login-email-otp]
+# Public entry point: password/CAPTCHA + rate limits and a random challenge
+# authenticate requests; a logged-in JWT is not available before login.
+verify_jwt = false
